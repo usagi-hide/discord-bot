@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const axios = require('axios');
 const { App: SlackApp } = require('@slack/bolt');
 const {
@@ -36,7 +38,56 @@ slackApp.error(async (error) => {
 
 // key: 提案メッセージ(bachiraがDiscordに投稿したボタン付きメッセージ)のID
 // value: { originalText, slackChannelId, channelLabel, slackThreadTs, draftText, retryCount }
-const replyStates = new Map();
+//
+// pm2再起動でMapの中身が消えると、再起動前に出した提案のボタンが押せなくなる
+// (「対象の提案が見つかりませんでした」エラーになる)ため、set/delete毎にJSONファイルへ
+// 同期的に書き出して永続化する。書き込み頻度は新着メッセージ・ボタン操作単位なので低く、
+// 同期I/Oで十分。
+const STATE_FILE = path.join(__dirname, '..', 'data', 'bachira-reply-states.json');
+
+function loadReplyStates() {
+    try {
+        const raw = fs.readFileSync(STATE_FILE, 'utf8');
+        return new Map(Object.entries(JSON.parse(raw)));
+    } catch (error) {
+        if (error.code !== 'ENOENT') {
+            console.error('Failed to load reply states:', error.message);
+        }
+        return new Map();
+    }
+}
+
+class PersistentMap {
+    constructor(initialEntries, filePath) {
+        this.map = new Map(initialEntries);
+        this.filePath = filePath;
+    }
+
+    get(key) { return this.map.get(key); }
+
+    set(key, value) {
+        this.map.set(key, value);
+        this._save();
+        return this;
+    }
+
+    delete(key) {
+        const result = this.map.delete(key);
+        this._save();
+        return result;
+    }
+
+    _save() {
+        try {
+            fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
+            fs.writeFileSync(this.filePath, JSON.stringify(Object.fromEntries(this.map), null, 2));
+        } catch (error) {
+            console.error('Failed to save reply states:', error.message);
+        }
+    }
+}
+
+const replyStates = new PersistentMap(loadReplyStates(), STATE_FILE);
 
 // key: Slackチャンネル/DM ID, value: 表示名(#channel-name や DMの相手名)
 const channelLabelCache = new Map();
