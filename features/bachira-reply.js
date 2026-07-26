@@ -185,6 +185,12 @@ module.exports = function registerBachiraReply(aiBots) {
         if (event.subtype || event.bot_id) return; // 編集/削除/Bot自身の投稿は無視
         if (slackSelfUserId && event.user === slackSelfUserId) return; // 監視アカウント本人の発言は無視
 
+        // 全チャンネル監視だと無関係な雑談まで拾ってしまうため、
+        // 自分へのメンションとDM(1:1 / グループDM)だけを対象にする
+        const isDirectMessage = event.channel_type === 'im' || event.channel_type === 'mpim';
+        const isMentioned = Boolean(slackSelfUserId) && event.text?.includes(`<@${slackSelfUserId}`);
+        if (!isDirectMessage && !isMentioned) return;
+
         try {
             const [draft, channelLabel] = await Promise.all([
                 generateReplyDraft(event.text),
