@@ -182,6 +182,8 @@ module.exports = function registerBachiraReply(aiBots) {
     let slackSelfUserId = null;
 
     slackApp.event('message', async ({ event }) => {
+        console.log(`[BACHIRA] Slack message event received: channel=${event.channel} type=${event.channel_type} user=${event.user} subtype=${event.subtype || '-'}`);
+
         if (event.subtype || event.bot_id) return; // 編集/削除/Bot自身の投稿は無視
         if (slackSelfUserId && event.user === slackSelfUserId) return; // 監視アカウント本人の発言は無視
 
@@ -189,7 +191,11 @@ module.exports = function registerBachiraReply(aiBots) {
         // 自分へのメンションとDM(1:1 / グループDM)だけを対象にする
         const isDirectMessage = event.channel_type === 'im' || event.channel_type === 'mpim';
         const isMentioned = Boolean(slackSelfUserId) && event.text?.includes(`<@${slackSelfUserId}`);
-        if (!isDirectMessage && !isMentioned) return;
+        if (!isDirectMessage && !isMentioned) {
+            console.log('[BACHIRA] -> skipped (not a DM/mention)');
+            return;
+        }
+        console.log('[BACHIRA] -> matched, generating draft');
 
         try {
             const [draft, channelLabel] = await Promise.all([
